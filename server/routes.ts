@@ -115,6 +115,66 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Concurrent voice commands endpoint for true parallel processing
+  app.post("/api/voice-commands/concurrent", async (req, res) => {
+    try {
+      const { commands } = req.body;
+      
+      if (!Array.isArray(commands) || commands.length === 0) {
+        return res.status(400).json({ error: "Commands array is required" });
+      }
+      
+      // Process all commands concurrently using Promise.all
+      const concurrentPromises = commands.map(async (command, index) => {
+        if (typeof command !== 'string') {
+          return {
+            taskNumber: index + 1,
+            command: 'Invalid command',
+            result: { success: false, message: 'Command must be a string' },
+            status: 'failed'
+          };
+        }
+        
+        const result = voiceCommandProcessor.processCommand(command);
+        
+        // Store successful commands
+        if (result.success) {
+          const commandData = {
+            command: command,
+            action: result.action || 'unknown',
+            target: result.url || command,
+            success: result.success,
+            userId: null,
+          };
+          await storage.createVoiceCommand(commandData);
+        }
+        
+        return {
+          taskNumber: index + 1,
+          command: command,
+          result: result,
+          status: result.success ? 'completed' : 'failed'
+        };
+      });
+      
+      // Execute all commands concurrently
+      const taskResults = await Promise.all(concurrentPromises);
+      const successfulTasks = taskResults.filter(task => task.status === 'completed').length;
+      
+      res.json({
+        success: true,
+        message: `True concurrent execution: ${successfulTasks}/${taskResults.length} tasks processed in parallel`,
+        action: 'concurrent_multitask',
+        isMultiTask: true,
+        tasks: taskResults,
+        followUpSuggestions: []
+      });
+    } catch (error) {
+      console.error('Concurrent voice command error:', error);
+      res.status(500).json({ error: "Failed to process concurrent voice commands" });
+    }
+  });
+
   // Get voice command history
   app.get("/api/voice-commands", async (req, res) => {
     try {

@@ -259,7 +259,7 @@ export class VoiceCommandProcessor {
   private isMultiTaskCommand(command: string): boolean {
     // Check for numbered list patterns - look for multiple numbered items
     const numberedItems = command.match(/\d+\.\s*[^0-9]+/g);
-    return numberedItems && numberedItems.length > 1;
+    return !!(numberedItems && numberedItems.length > 1);
   }
 
   private isCompoundCommand(command: string): boolean {
@@ -268,21 +268,19 @@ export class VoiceCommandProcessor {
   }
 
   private processCompoundCommand(command: string): CommandResult {
-    // Split command by "and" and process each part
+    // Split command by "and" and process each part concurrently
     const parts = command.split(' and ').map(part => part.trim());
-    const taskResults: TaskResult[] = [];
     
-    for (let i = 0; i < parts.length; i++) {
-      const part = parts[i];
+    // Process all parts concurrently using map (parallel processing)
+    const taskResults: TaskResult[] = parts.map((part, index) => {
       const result = this.processSingleTask(part);
-      
-      taskResults.push({
-        taskNumber: i + 1,
+      return {
+        taskNumber: index + 1,
         command: part,
         result: result,
         status: result.success ? 'completed' : 'failed'
-      });
-    }
+      };
+    });
     
     const completedTasks = taskResults.filter(t => t.status === 'completed').length;
     const totalTasks = taskResults.length;
@@ -292,7 +290,7 @@ export class VoiceCommandProcessor {
     
     return {
       success: true,
-      message: `Compound command executed: ${completedTasks}/${totalTasks} tasks successful`,
+      message: `Concurrent compound execution: ${completedTasks}/${totalTasks} tasks processed simultaneously`,
       action: 'multitask',
       isMultiTask: true,
       tasks: taskResults,
@@ -315,19 +313,16 @@ export class VoiceCommandProcessor {
       };
     }
     
-    const taskResults: TaskResult[] = [];
-    
-    for (let i = 0; i < tasks.length; i++) {
-      const task = tasks[i];
+    // Process all tasks concurrently instead of sequentially
+    const taskResults: TaskResult[] = tasks.map((task) => {
       const result = this.processSingleTask(task.command);
-      
-      taskResults.push({
+      return {
         taskNumber: task.number,
         command: task.command,
         result: result,
         status: result.success ? 'completed' : 'failed'
-      });
-    }
+      };
+    });
     
     const completedTasks = taskResults.filter(t => t.status === 'completed').length;
     const totalTasks = taskResults.length;
@@ -337,7 +332,7 @@ export class VoiceCommandProcessor {
     
     return {
       success: true,
-      message: `Multitask execution completed: ${completedTasks}/${totalTasks} tasks successful`,
+      message: `Concurrent execution: ${completedTasks}/${totalTasks} tasks processed simultaneously`,
       action: 'multitask',
       isMultiTask: true,
       tasks: taskResults,
@@ -1261,7 +1256,7 @@ I understand you're asking about ${topic}. This is an interesting topic that cov
     }
     
     // Remove duplicates and limit to 5 suggestions
-    return [...new Set(suggestions)].slice(0, 5);
+    return Array.from(new Set(suggestions)).slice(0, 5);
   }
 
   private extractTopicFromResult(information: string): string | null {

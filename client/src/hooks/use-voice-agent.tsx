@@ -172,14 +172,29 @@ export function useVoiceAgent(settings: VoiceAgentSettings) {
             setState(prev => ({ ...prev, informationResponse: result.information }));
           }
         } else if (result.action === 'multitask') {
-          // For multitask commands, handle task results
+          // For multitask commands, handle task results concurrently
           if (result.isMultiTask && result.tasks) {
-            // Process individual task results
-            result.tasks.forEach((task: any) => {
-              if (task.result.url && task.status === 'completed') {
-                // Open URLs for completed tasks
-                window.open(task.result.url, '_blank');
-              }
+            // Process all tasks simultaneously for true concurrent execution
+            const concurrentTasks = result.tasks.map((task: any) => {
+              return new Promise((resolve) => {
+                if (task.result.url && task.status === 'completed') {
+                  // Open each URL in a new tab simultaneously
+                  setTimeout(() => {
+                    window.open(task.result.url, '_blank');
+                    resolve(task);
+                  }, Math.random() * 200); // Small staggered delay to avoid browser blocking
+                } else {
+                  resolve(task);
+                }
+              });
+            });
+            
+            // Execute all tasks concurrently
+            Promise.all(concurrentTasks).then(() => {
+              toast({
+                title: "Concurrent Execution Complete",
+                description: `${result.tasks.length} tasks executed simultaneously`,
+              });
             });
             
             // Store multitask results and follow-up suggestions
