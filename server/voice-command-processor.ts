@@ -19,7 +19,7 @@ interface TaskResult {
 }
 
 interface CommandStep {
-  type: 'navigate' | 'search' | 'click' | 'wait' | 'type';
+  type: 'navigate' | 'search' | 'click' | 'wait' | 'type' | 'key' | 'clear';
   target?: string;
   value?: string;
   selector?: string;
@@ -215,6 +215,11 @@ export class VoiceCommandProcessor {
       return this.processMultiTaskCommand(command);
     }
     
+    // Check for sequential platform commands first (e.g., "open youtube and search songs and play")
+    if (this.isSequentialPlatformCommand(normalizedCommand)) {
+      return this.processSequentialPlatformCommand(normalizedCommand);
+    }
+    
     // Check for compound commands with "and" connector
     if (this.isCompoundCommand(normalizedCommand)) {
       return this.processCompoundCommand(normalizedCommand);
@@ -265,6 +270,35 @@ export class VoiceCommandProcessor {
   private isCompoundCommand(command: string): boolean {
     // Check for compound commands with "and" connector
     return command.includes(' and ') && !command.includes('1.') && !command.includes('2.');
+  }
+  
+  private isSequentialPlatformCommand(command: string): boolean {
+    // Check for sequential actions on the same platform (YouTube, Spotify, etc.)
+    const platformPatterns = [
+      /open\s+youtube\s+and\s+search\s+.+\s+and\s+(play|find)/i,
+      /open\s+spotify\s+and\s+search\s+.+\s+and\s+(play|find)/i,
+      /open\s+google\s+and\s+search\s+.+\s+and\s+(find|look)/i,
+      /youtube\s+.+\s+and\s+search\s+.+\s+and\s+play/i,
+      /spotify\s+.+\s+and\s+search\s+.+\s+and\s+play/i,
+      // More flexible patterns
+      /(youtube|spotify|google).+search.+and.+(play|find)/i,
+      /open.+(youtube|spotify).+search.+play/i
+    ];
+    
+    // Check pattern matches
+    for (const pattern of platformPatterns) {
+      if (pattern.test(command)) {
+        return true;
+      }
+    }
+    
+    // Also check if command contains platform + multiple actions
+    const hasMultipleActions = (command.includes('search') && command.includes('play')) ||
+                              (command.includes('search') && command.includes('find'));
+    
+    const hasPlatform = command.includes('youtube') || command.includes('spotify') || command.includes('google');
+    
+    return hasMultipleActions && hasPlatform;
   }
 
   private processCompoundCommand(command: string): CommandResult {
@@ -1257,6 +1291,224 @@ I understand you're asking about ${topic}. This is an interesting topic that cov
     
     // Remove duplicates and limit to 5 suggestions
     return Array.from(new Set(suggestions)).slice(0, 5);
+  }
+
+  private processSequentialPlatformCommand(command: string): CommandResult {
+    // Handle sequential actions on the same platform
+    // Example: "open youtube and search telugu songs and play surya songs"
+    
+    if (command.includes('youtube')) {
+      return this.processYouTubeSequentialActions(command);
+    }
+    
+    if (command.includes('spotify')) {
+      return this.processSpotifySequentialActions(command);
+    }
+    
+    if (command.includes('google')) {
+      return this.processGoogleSequentialActions(command);
+    }
+    
+    return { success: false, message: "Platform not supported for sequential actions" };
+  }
+
+  private processYouTubeSequentialActions(command: string): CommandResult {
+    // Parse: "open youtube and search telugu songs and play surya songs"
+    const steps: CommandStep[] = [];
+    
+    // Step 1: Open YouTube
+    steps.push({
+      type: 'navigate',
+      target: 'https://www.youtube.com',
+      description: 'Opening YouTube'
+    });
+    
+    steps.push({
+      type: 'wait',
+      value: '3000',
+      description: 'Waiting for YouTube to load'
+    });
+    
+    // Extract search terms and play terms with better parsing
+    let searchQuery = '';
+    let playQuery = '';
+    
+    // Enhanced pattern matching for various formats
+    const patterns = [
+      // "open youtube and search telugu songs and play surya songs"
+      /(?:open\s+youtube\s+and\s+)?search\s+(.+?)\s+and\s+play\s+(.+)/i,
+      // "youtube search telugu songs and play surya songs"  
+      /youtube\s+search\s+(.+?)\s+and\s+play\s+(.+)/i,
+      // "search telugu songs and play surya songs"
+      /search\s+(.+?)\s+and\s+play\s+(.+)/i
+    ];
+    
+    let matched = false;
+    for (const pattern of patterns) {
+      const match = command.match(pattern);
+      if (match) {
+        searchQuery = match[1].trim();
+        playQuery = match[2].trim();
+        matched = true;
+        break;
+      }
+    }
+    
+    // Fallback: if no specific pattern, extract search and play separately
+    if (!matched) {
+      const searchMatch = command.match(/search\s+([^and]+)/i);
+      if (searchMatch) {
+        searchQuery = searchMatch[1].trim();
+      }
+      const playMatch = command.match(/play\s+(.+)/i);
+      if (playMatch) {
+        playQuery = playMatch[1].trim();
+      }
+    }
+    
+    // If we have both search and play queries, do a combined search
+    const finalSearchQuery = playQuery ? `${searchQuery} ${playQuery}` : searchQuery;
+    
+    if (finalSearchQuery) {
+      // Step 2: Search for the combined query
+      steps.push({
+        type: 'click',
+        target: 'input[name="search_query"]',
+        description: 'Clicking YouTube search box'
+      });
+      
+      steps.push({
+        type: 'search',
+        target: 'input[name="search_query"]',
+        value: finalSearchQuery,
+        description: `Searching for "${finalSearchQuery}"`
+      });
+      
+      steps.push({
+        type: 'key',
+        value: 'Enter',
+        description: 'Pressing Enter to search'
+      });
+      
+      steps.push({
+        type: 'wait',
+        value: '3000',
+        description: 'Waiting for search results to load'
+      });
+      
+      // Step 3: Click first video to play
+      steps.push({
+        type: 'click',
+        target: 'a#video-title',
+        description: 'Clicking first video to play'
+      });
+      
+      steps.push({
+        type: 'wait',
+        value: '2000',
+        description: 'Waiting for video to start playing'
+      });
+    }
+    
+    return {
+      success: true,
+      message: `YouTube automation: Opening → Searching "${finalSearchQuery}" → Auto-playing first result`,
+      action: 'complex_action',
+      url: 'https://www.youtube.com',
+      steps: steps
+    };
+  }
+
+  private processSpotifySequentialActions(command: string): CommandResult {
+    // Similar logic for Spotify
+    const steps: CommandStep[] = [
+      {
+        type: 'navigate',
+        target: 'https://open.spotify.com',
+        description: 'Opening Spotify Web Player'
+      },
+      {
+        type: 'wait',
+        value: '3000',
+        description: 'Waiting for Spotify to load'
+      }
+    ];
+    
+    let searchQuery = '';
+    const searchMatch = command.match(/search\s+(.+?)(?:\s+and|$)/);
+    if (searchMatch) {
+      searchQuery = searchMatch[1].trim();
+      
+      steps.push({
+        type: 'click',
+        target: '[data-testid="search-input"]',
+        description: 'Clicking Spotify search box'
+      });
+      
+      steps.push({
+        type: 'search',
+        target: '[data-testid="search-input"]',
+        value: searchQuery,
+        description: `Searching for "${searchQuery}"`
+      });
+      
+      steps.push({
+        type: 'key',
+        value: 'Enter',
+        description: 'Pressing Enter to search'
+      });
+    }
+    
+    return {
+      success: true,
+      message: `Spotify sequential action: Opening → Searching "${searchQuery}"`,
+      action: 'complex_action',
+      url: 'https://open.spotify.com',
+      steps: steps
+    };
+  }
+
+  private processGoogleSequentialActions(command: string): CommandResult {
+    // Handle Google search sequential actions
+    const steps: CommandStep[] = [
+      {
+        type: 'navigate',
+        target: 'https://www.google.com',
+        description: 'Opening Google'
+      },
+      {
+        type: 'wait',
+        value: '2000',
+        description: 'Waiting for Google to load'
+      }
+    ];
+    
+    let searchQuery = '';
+    const searchMatch = command.match(/search\s+(.+?)(?:\s+and|$)/);
+    if (searchMatch) {
+      searchQuery = searchMatch[1].trim();
+      
+      steps.push({
+        type: 'search',
+        target: 'input[name="q"]',
+        value: searchQuery,
+        description: `Searching for "${searchQuery}"`
+      });
+      
+      steps.push({
+        type: 'key',
+        value: 'Enter',
+        description: 'Pressing Enter to search'
+      });
+    }
+    
+    return {
+      success: true,
+      message: `Google sequential action: Opening → Searching "${searchQuery}"`,
+      action: 'complex_action',
+      url: 'https://www.google.com',
+      steps: steps
+    };
   }
 
   private extractTopicFromResult(information: string): string | null {
