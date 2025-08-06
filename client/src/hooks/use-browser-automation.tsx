@@ -1,30 +1,15 @@
 import { useState, useCallback } from 'react';
-
-interface AutomationStep {
-  type: 'navigate' | 'search' | 'click' | 'wait' | 'type';
-  target?: string;
-  value?: string;
-  selector?: string;
-  description: string;
-}
-
-interface AutomationResult {
-  success: boolean;
-  message: string;
-  steps?: AutomationStep[];
-}
+import { CommandResult, CommandStep } from '../../../server/voice-command-processor';
 
 export function useBrowserAutomation() {
   const [isExecuting, setIsExecuting] = useState(false);
   const [currentStep, setCurrentStep] = useState<string>('');
   const [executedSteps, setExecutedSteps] = useState<string[]>([]);
 
-  const executeAutomation = useCallback(async (result: AutomationResult) => {
-    if (!result.steps || result.steps.length === 0) {
-      // Simple navigation
-      if (result.url) {
-        window.open(result.url, '_blank');
-      }
+  const executeAutomation = useCallback(async (result: CommandResult) => {
+    if (!result.success) {
+      console.error('Command failed:', result.message);
+      setCurrentStep(`Automation failed: ${result.message}`);
       return;
     }
 
@@ -32,34 +17,34 @@ export function useBrowserAutomation() {
     setExecutedSteps([]);
 
     try {
-      // For complex actions, we'll open the URL and provide instructions
-      const url = result.steps[0].target || result.url;
+      const url = result.steps?.[0]?.target || result.url;
       if (url) {
-        const newWindow = window.open(url, '_blank');
+        window.open(url, '_blank');
         
-        // Show step-by-step instructions to user
-        const stepDescriptions = result.steps.map(step => step.description);
-        setExecutedSteps(stepDescriptions);
-        
-        // Since we can't directly control the browser due to security restrictions,
-        // we'll show the user what they need to do manually
-        setCurrentStep('Browser automation complete - follow the instructions shown');
+        if (result.steps && result.steps.length > 0) {
+          const stepDescriptions = result.steps.map(step => step.description);
+          setExecutedSteps(stepDescriptions);
+          setCurrentStep('Browser automation complete - follow the instructions in the new window');
+        } else {
+          setCurrentStep('Website opened successfully.');
+        }
+      } else {
+        setCurrentStep('Failed to open URL.');
       }
     } catch (error) {
       console.error('Automation error:', error);
-      setCurrentStep('Automation failed - opening website manually');
+      setCurrentStep('Automation failed - an unexpected error occurred.');
     } finally {
       setIsExecuting(false);
     }
   }, []);
 
-  const executeStepsWithInstructions = useCallback(async (steps: AutomationStep[]) => {
+  const executeStepsWithInstructions = useCallback(async (steps: CommandStep[]) => {
     if (!steps || steps.length === 0) return;
 
     setIsExecuting(true);
     setExecutedSteps([]);
 
-    // Build instructions for the user
     const instructions = steps.map(step => {
       switch (step.type) {
         case 'navigate':

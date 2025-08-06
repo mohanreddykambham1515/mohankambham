@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useToast } from "@/hooks/use-toast";
+import { CommandResult, CommandStep, MultitaskResult } from "../../../server/voice-command-processor";
 
 interface VoiceAgentSettings {
   language: string;
@@ -17,9 +18,9 @@ interface VoiceAgentState {
   error: string | null;
   lastCommand: string | null;
   isProcessing: boolean;
-  automationSteps: any[];
+  automationSteps: CommandStep[];
   informationResponse: string;
-  multitaskResults: any[];
+  multitaskResults: MultitaskResult[];
   followUpSuggestions: string[];
 }
 
@@ -49,7 +50,6 @@ export function useVoiceAgent(settings: VoiceAgentSettings) {
     followUpSuggestions: [],
   });
 
-  // Check browser support
   useEffect(() => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     
@@ -62,7 +62,6 @@ export function useVoiceAgent(settings: VoiceAgentSettings) {
     }
   }, []);
 
-  // Setup recognition properties
   const setupRecognition = useCallback(() => {
     if (!recognition.current) return;
 
@@ -124,19 +123,16 @@ export function useVoiceAgent(settings: VoiceAgentSettings) {
         interimTranscript: interimTranscript,
       }));
 
-      // Process command if final transcript is available
       if (finalTranscript && settings.autoExecute) {
         processCommand(finalTranscript);
       }
     };
   }, [settings, toast]);
 
-  // Process voice commands
   const processCommand = useCallback(async (command: string) => {
     setState(prev => ({ ...prev, isProcessing: true, lastCommand: command }));
 
     try {
-      // Send command to backend for processing
       const response = await fetch('/api/voice-commands', {
         method: 'POST',
         headers: {
@@ -145,7 +141,7 @@ export function useVoiceAgent(settings: VoiceAgentSettings) {
         body: JSON.stringify({ command: command.toLowerCase() }),
       });
 
-      const result = await response.json();
+      const result: CommandResult = await response.json();
       
       if (result.success) {
         toast({
@@ -153,55 +149,44 @@ export function useVoiceAgent(settings: VoiceAgentSettings) {
           description: result.message,
         });
         
-        // Execute different types of actions
         if (result.action === 'open_website' && result.url) {
           window.open(result.url, '_blank');
         } else if (result.action === 'complex_action') {
-          // For complex actions, open the website and show instructions
           if (result.url) {
             window.open(result.url, '_blank');
           }
           
-          // Set automation steps for display
           if (result.steps && result.steps.length > 0) {
-            setState(prev => ({ ...prev, automationSteps: result.steps }));
+            setState(prev => ({ ...prev, automationSteps: result.steps as CommandStep[] }));
           }
         } else if (result.action === 'information_request') {
-          // For information requests, show the information
-          if (result.information) {
-            setState(prev => ({ ...prev, informationResponse: result.information }));
-          }
+          setState(prev => ({ ...prev, informationResponse: result.information ?? '' }));
         } else if (result.action === 'multitask') {
-          // For multitask commands, handle task results concurrently
           if (result.isMultiTask && result.tasks) {
-            // Process all tasks simultaneously for true concurrent execution
-            const concurrentTasks = result.tasks.map((task: any) => {
-              return new Promise((resolve) => {
+            const concurrentPromises = result.tasks.map((task) => {
+              return new Promise<void>((resolve) => {
                 if (task.result.url && task.status === 'completed') {
-                  // Open each URL in a new tab simultaneously
                   setTimeout(() => {
                     window.open(task.result.url, '_blank');
-                    resolve(task);
-                  }, Math.random() * 200); // Small staggered delay to avoid browser blocking
+                    resolve();
+                  }, Math.random() * 200); 
                 } else {
-                  resolve(task);
+                  resolve();
                 }
               });
             });
             
-            // Execute all tasks concurrently
-            Promise.all(concurrentTasks).then(() => {
+            Promise.all(concurrentPromises).then(() => {
               toast({
                 title: "Concurrent Execution Complete",
-                description: `${result.tasks.length} tasks executed simultaneously`,
+                description: `${(result.tasks ?? []).length} tasks executed simultaneously`,
               });
             });
             
-            // Store multitask results and follow-up suggestions
             setState(prev => ({ 
               ...prev, 
-              multitaskResults: result.tasks,
-              followUpSuggestions: result.followUpSuggestions || []
+              multitaskResults: result.tasks as MultitaskResult[],
+              followUpSuggestions: result.followUpSuggestions ?? []
             }));
           }
         }
@@ -223,7 +208,6 @@ export function useVoiceAgent(settings: VoiceAgentSettings) {
     }
   }, [toast]);
 
-  // Request microphone permission
   const requestPermission = useCallback(async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -236,7 +220,6 @@ export function useVoiceAgent(settings: VoiceAgentSettings) {
     }
   }, []);
 
-  // Start listening
   const startListening = useCallback(async () => {
     if (!state.isSupported) {
       toast({
@@ -263,12 +246,10 @@ export function useVoiceAgent(settings: VoiceAgentSettings) {
     }
   }, [state.isSupported, state.hasPermission, requestPermission, toast]);
 
-  // Stop listening
   const stopListening = useCallback(() => {
     recognition.current?.stop();
   }, []);
 
-  // Manual command processing
   const executeCommand = useCallback((command: string) => {
     processCommand(command);
   }, [processCommand]);
@@ -285,7 +266,6 @@ export function useVoiceAgent(settings: VoiceAgentSettings) {
     setState(prev => ({ ...prev, multitaskResults: [], followUpSuggestions: [] }));
   }, []);
 
-  // Update recognition settings when they change
   useEffect(() => {
     if (recognition.current) {
       recognition.current.continuous = settings.continuous;
@@ -294,7 +274,6 @@ export function useVoiceAgent(settings: VoiceAgentSettings) {
     }
   }, [settings]);
 
-  // Clean up on unmount
   useEffect(() => {
     return () => {
       if (recognition.current) {

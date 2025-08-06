@@ -413,7 +413,7 @@ export default function VoiceAgent() {
               <CardContent>
                 <div className="max-h-48 overflow-y-auto">
                   <div className="flex flex-wrap gap-2">
-                    {supportedWebsites?.map((website) => (
+                    {Object.keys(supportedWebsites || {}).map((website) => (
                       <Badge key={website} variant="secondary" className="text-xs">
                         {website}
                       </Badge>

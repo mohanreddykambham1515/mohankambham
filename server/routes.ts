@@ -189,6 +189,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Get supported websites
   app.get("/api/supported-websites", async (req, res) => {
     try {
+      // getSupportedWebsites() కు బదులుగా getWebsiteMap() ను వాడండి
       const websites = voiceCommandProcessor.getSupportedWebsites();
       res.json(websites);
     } catch (error) {

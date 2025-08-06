@@ -2,17 +2,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CheckCircle, Clock, ArrowRight, ExternalLink } from "lucide-react";
-
-interface AutomationStep {
-  type: 'navigate' | 'search' | 'click' | 'wait' | 'type';
-  target?: string;
-  value?: string;
-  selector?: string;
-  description: string;
-}
+import { CommandStep } from '../../../server/voice-command-processor'; // ఇంపోర్ట్ మార్గం సరిచేయబడింది
 
 interface AutomationInstructionsProps {
-  steps: AutomationStep[];
+  steps: CommandStep[];
   isVisible: boolean;
   onClose: () => void;
 }
@@ -20,23 +13,26 @@ interface AutomationInstructionsProps {
 export function AutomationInstructions({ steps, isVisible, onClose }: AutomationInstructionsProps) {
   if (!isVisible || !steps.length) return null;
 
-  const getStepIcon = (type: string) => {
+  const getStepIcon = (type: CommandStep['type']) => {
     switch (type) {
       case 'navigate':
         return <ExternalLink className="w-4 h-4 text-blue-500" />;
       case 'search':
       case 'type':
+      case 'key':
         return <ArrowRight className="w-4 h-4 text-green-500" />;
       case 'click':
         return <CheckCircle className="w-4 h-4 text-purple-500" />;
       case 'wait':
         return <Clock className="w-4 h-4 text-yellow-500" />;
+      case 'clear':
+        return <ArrowRight className="w-4 h-4 text-red-500" />;
       default:
         return <ArrowRight className="w-4 h-4 text-gray-500" />;
     }
   };
 
-  const getStepBadge = (type: string) => {
+  const getStepBadge = (type: CommandStep['type']) => {
     switch (type) {
       case 'navigate':
         return <Badge variant="outline" className="text-blue-600">Navigate</Badge>;
@@ -44,10 +40,14 @@ export function AutomationInstructions({ steps, isVisible, onClose }: Automation
         return <Badge variant="outline" className="text-green-600">Search</Badge>;
       case 'type':
         return <Badge variant="outline" className="text-green-600">Type</Badge>;
+      case 'key':
+        return <Badge variant="outline" className="text-green-600">Keypress</Badge>;
       case 'click':
         return <Badge variant="outline" className="text-purple-600">Click</Badge>;
       case 'wait':
         return <Badge variant="outline" className="text-yellow-600">Wait</Badge>;
+      case 'clear':
+        return <Badge variant="outline" className="text-red-600">Clear</Badge>;
       default:
         return <Badge variant="outline">Action</Badge>;
     }
